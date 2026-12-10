@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { MessageSquare, Search, Send } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { InternalWorkspaceChat } from './InternalWorkspaceChat';
+import { DirectChat } from './DirectChat';
 
 const ContextualCommunicationPanel: React.FC = () => {
   const { clients = [], communications = [], addCommunication, user } = useApp();
@@ -24,6 +25,6 @@ const ContextualCommunicationPanel: React.FC = () => {
 };
 
 export const CommunicationHubView: React.FC = () => {
-  const [tab, setTab] = useState<'chat' | 'contextual'>('chat');
-  return <div><div className="mx-auto flex max-w-6xl gap-2 px-4 pt-4 sm:px-8 sm:pt-8"><button onClick={() => setTab('chat')} className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${tab === 'chat' ? 'bg-[#111111] text-white' : 'bg-white text-[#6B7280] hover:bg-[#F5F7F9]'}`}><MessageSquare className="mr-2 inline h-3.5 w-3.5" />Chat interno</button><button onClick={() => setTab('contextual')} className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${tab === 'contextual' ? 'bg-[#111111] text-white' : 'bg-white text-[#6B7280] hover:bg-[#F5F7F9]'}`}>Comunicação contextual</button></div>{tab === 'chat' ? <InternalWorkspaceChat /> : <ContextualCommunicationPanel />}</div>;
+  const [tab, setTab] = useState<'direct' | 'chat' | 'contextual'>('chat');
+  return <div><div className="mx-auto flex max-w-6xl flex-wrap gap-2 px-4 pt-4 sm:px-8 sm:pt-8"><button onClick={() => setTab('direct')} className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${tab === 'direct' ? 'bg-[#111111] text-white' : 'bg-white text-[#6B7280] hover:bg-[#F5F7F9]'}`}><MessageSquare className="mr-2 inline h-3.5 w-3.5" />Conversas privadas</button><button onClick={() => setTab('chat')} className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${tab === 'chat' ? 'bg-[#111111] text-white' : 'bg-white text-[#6B7280] hover:bg-[#F5F7F9]'}`}>Canal geral (histórico)</button><button onClick={() => setTab('contextual')} className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${tab === 'contextual' ? 'bg-[#111111] text-white' : 'bg-white text-[#6B7280] hover:bg-[#F5F7F9]'}`}>Comunicação contextual</button></div>{tab === 'direct' ? <DirectChat /> : tab === 'chat' ? <InternalWorkspaceChat /> : <ContextualCommunicationPanel />}</div>;
 };
