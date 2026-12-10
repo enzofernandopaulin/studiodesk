@@ -317,7 +317,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsHydrated(true);
       const hasBusinessData = workspace.leads.length > 0 || workspace.clients.length > 0 || workspace.projects.length > 0 || workspace.tasks.length > 0;
       setWorkspaceStatus(hasBusinessData ? 'ready' : 'empty');
-      return !profile.businessType || !profile.teamSize;
+      // Campos opcionais do onboarding não devem reabrir a escolha de plano
+      // de um workspace que já possui configuração ou dados.
+      return workspace.kanbanColumns.length === 0 && !hasBusinessData &&
+        !profile.businessType && !profile.teamSize;
     } catch (error) {
       console.error('StudioDesk: falha ao carregar dados do Supabase', error);
       const message = error instanceof Error ? error.message : 'Não foi possível carregar seu workspace.';

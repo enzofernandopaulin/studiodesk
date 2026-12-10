@@ -237,7 +237,6 @@ export async function saveProfile(user: UserProfile): Promise<void> {
   // registro; usar upsert exigiria permissão de INSERT e seria bloqueado pelo RLS.
   const { data, error } = await supabase.from('profiles').update({
     name:user.name,
-    plan:user.plan,
     business_type:user.businessType,
     team_size:user.teamSize,
     objectives:user.objectives,

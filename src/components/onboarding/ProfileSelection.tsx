@@ -6,7 +6,7 @@ import { PlanType } from '../../types';
 import { PLANS_LIST } from '../../data/plans';
 
 export const ProfileSelection: React.FC = () => {
-  const { setPlan, setCurrentView, addToast } = useApp();
+  const { setPlan, setCurrentView, addToast, signOut } = useApp();
   const [selectedPlan, setSelectedPlan] = useState<PlanType | null>(null);
 
   const handleSelect = async (plan: PlanType) => {
@@ -113,10 +113,10 @@ export const ProfileSelection: React.FC = () => {
 
         <div className="text-center">
           <button
-            onClick={() => setCurrentView('landing')}
+            onClick={() => void signOut()}
             className="text-xs text-[#6B7280] hover:text-[#111111] font-semibold"
           >
-            ← Voltar para a página inicial
+            ← Sair e voltar à página inicial
           </button>
         </div>
       </div>
