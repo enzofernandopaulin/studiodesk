@@ -8,8 +8,6 @@ const normalizePlan = (value: unknown): string => {
     ? value
     : 'solo';
 };
-const isKnownPlan = (value: unknown): boolean =>
-  value === 'individual' || value === 'solo' || value === 'studio' || value === 'empresa' || value === 'agencia';
 
 export default async function handler(request: any, response: any) {
   response.setHeader('Cache-Control', 'no-store');
@@ -77,20 +75,6 @@ export default async function handler(request: any, response: any) {
         updated_at: new Date().toISOString(),
       }).eq('id', auth.user.id);
       if (updateError) throw updateError;
-    }
-
-    // Durante o primeiro acesso, a escolha feita na landing/cadastro prevalece
-    // sobre o valor padrão legado. Depois do onboarding, o workspace é canônico.
-    const metadataPlan = auth.user.user_metadata?.plan;
-    const selectedPlan = normalizePlan(metadataPlan);
-    const isFirstAccess = !profile?.business_type;
-    if (isFirstAccess && isKnownPlan(metadataPlan) && workspace.owner_id === auth.user.id && workspace.plan !== selectedPlan) {
-      const { error: workspacePlanError } = await admin.from('workspaces')
-        .update({ plan: selectedPlan, updated_at: new Date().toISOString() }).eq('id', active.workspace_id);
-      if (workspacePlanError) throw workspacePlanError;
-      const { error: profilePlanError } = await admin.from('profiles')
-        .update({ plan: selectedPlan, updated_at: new Date().toISOString() }).eq('id', auth.user.id);
-      if (profilePlanError) throw profilePlanError;
     }
 
     return response.status(200).json({ ready: true, workspaceId: active.workspace_id });

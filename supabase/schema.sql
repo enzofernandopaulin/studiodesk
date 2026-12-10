@@ -659,28 +659,8 @@ create trigger protect_profile_membership_fields
 before update on public.profiles
 for each row execute procedure public.protect_profile_membership_fields();
 
--- Mantém o limite do plano sincronizado nos workspaces pertencentes ao usuário.
-create or replace function public.sync_owner_workspace_plan()
-returns trigger
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  if new.plan is distinct from old.plan
-     and new.plan in ('individual','solo','studio','empresa','agencia') then
-    update public.workspaces
-    set plan = new.plan, updated_at = now()
-    where owner_id = new.id;
-  end if;
-  return new;
-end;
-$$;
-
 drop trigger if exists sync_owner_workspace_plan on public.profiles;
-create trigger sync_owner_workspace_plan
-after update of plan on public.profiles
-for each row execute procedure public.sync_owner_workspace_plan();
+drop function if exists public.sync_owner_workspace_plan();
 
 -- Aceita um convite por link em uma única transação. O bloqueio do workspace
 -- impede que entradas simultâneas ultrapassem a quantidade do plano.
