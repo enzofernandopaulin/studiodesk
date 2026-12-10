@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Loader2, MessageCircle, Pencil, Search, Send, Trash2, Users } from 'lucide-react';
+import { ArrowLeft, FileText, Loader2, MessageCircle, Paperclip, Pencil, Search, Send, Trash2, Users, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../lib/supabase';
 import {
   deleteDirectMessage, editDirectMessage, listDirectConversations, loadDirectMessages,
-  loadDirectUnreadCounts, markDirectChatRead, sendDirectMessage,
+  loadDirectUnreadCounts, markDirectChatRead, sendDirectMessage, uploadDirectAttachment,
+  signedDirectAttachmentUrl, loadReadMessageIds, chatMimeForFile, ALLOWED_CHAT_TYPES, MAX_CHAT_FILE_BYTES,
   type DirectConversation, type DirectMessage,
 } from '../../lib/directChatRepository';
 
@@ -26,10 +27,16 @@ export const DirectChat: React.FC = () => {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [uploadProgress, setUploadProgress] = useState('');
+  const [imageUrls, setImageUrls] = useState<Record<string, string>>({});
+  const [readIds, setReadIds] = useState<Set<string>>(new Set());
   const [mobileOpen, setMobileOpen] = useState(false);
   const nonceRef = useRef(crypto.randomUUID());
   const bottomRef = useRef<HTMLDivElement>(null);
   const currentRecipientRef = useRef<string | null>(null);
+  const refreshTimerRef = useRef<number | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const members = useMemo(() => team.filter(member => member.userId && member.userId !== user.id), [team, user.id]);
   const conversationFor = useCallback((recipient: string) => conversations.find(c =>
@@ -56,6 +63,7 @@ export const DirectChat: React.FC = () => {
       const page = await loadDirectMessages(conversationId);
       if (currentRecipientRef.current !== recipient) return;
       setMessages(page);
+      setReadIds(await loadReadMessageIds(page.filter(item => item.sender_id === user.id).map(item => item.id)));
       setHasOlder(page.length === 40);
       await markDirectChatRead(conversationId);
       setUnread(previous => ({ ...previous, [conversationId]: 0 }));
@@ -65,7 +73,7 @@ export const DirectChat: React.FC = () => {
     } finally {
       setLoadingMessages(false);
     }
-  }, [addToast]);
+  }, [addToast, user.id]);
 
   useEffect(() => { void refreshList(); }, [refreshList]);
   useEffect(() => {
@@ -77,12 +85,23 @@ export const DirectChat: React.FC = () => {
 
   useEffect(() => {
     if (!supabase) return;
-    const channel = supabase.channel(`direct-chat:${user.id}:${crypto.randomUUID()}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages' }, () => {
+    const schedule = () => {
+      if (refreshTimerRef.current !== null) return;
+      refreshTimerRef.current = window.setTimeout(() => {
+        refreshTimerRef.current = null;
         void refreshList();
         if (active && selectedUser) void refreshMessages(active.id, selectedUser);
-      }).subscribe();
-    return () => { void supabase?.removeChannel(channel); };
+      }, 350);
+    };
+    const channel = supabase.channel(`direct-chat:${user.id}:${crypto.randomUUID()}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages' }, schedule)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_message_reads' }, schedule)
+      .subscribe();
+    return () => {
+      if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+      void supabase?.removeChannel(channel);
+    };
   }, [user.id, active?.id, selectedUser, refreshList, refreshMessages]);
 
   const orderedMembers = useMemo(() => members.filter(member =>
@@ -92,23 +111,52 @@ export const DirectChat: React.FC = () => {
 
   const send = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!selectedUser || !draft.trim() || sending) return;
+    if (!selectedUser || (!draft.trim() && !files.length) || sending) return;
     setSending(true);
     try {
       const message = editing
         ? await editDirectMessage(editing, draft)
-        : await sendDirectMessage(selectedUser, draft, nonceRef.current);
+        : await sendDirectMessage(selectedUser, draft.trim() || '📎 Arquivos', nonceRef.current);
+      for (const [index, file] of files.entries()) {
+        setUploadProgress(`Validando anexo ${index + 1} de ${files.length}...`);
+        await uploadDirectAttachment(message, file);
+        setFiles(previous => previous.filter(item => item !== file));
+      }
+      setUploadProgress('');
       nonceRef.current = crypto.randomUUID();
       setEditing(null);
       setDraft('');
       setMessages(previous => [...previous.filter(item => item.id !== message.id), message]
         .sort((a, b) => a.created_at.localeCompare(b.created_at)));
       await refreshList();
+      if (currentRecipientRef.current === selectedUser) await refreshMessages(message.conversation_id, selectedUser);
       requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ block: 'end' }));
     } catch (cause) {
+      setUploadProgress('');
       addToast('error', 'Mensagem não enviada', cause instanceof Error ? cause.message : 'Tente novamente.');
     } finally {
       setSending(false);
+    }
+  };
+
+  const chooseFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const additions = Array.from(event.target.files ?? []) as File[];
+    event.target.value = '';
+    if (files.length + additions.length > 5 || additions.some(file => !ALLOWED_CHAT_TYPES.has(chatMimeForFile(file)) ||
+      file.size < 1 || file.size > MAX_CHAT_FILE_BYTES)) {
+      addToast('error', 'Anexo não permitido', 'Até cinco arquivos por mensagem, 15 MB cada: JPG, PNG, WEBP, PDF, DOCX, XLSX ou TXT.');
+      return;
+    }
+    setFiles(previous => [...previous, ...additions]);
+  };
+
+  const openAttachment = async (id: string, image: boolean) => {
+    try {
+      const url = await signedDirectAttachmentUrl(id);
+      if (image) setImageUrls(previous => ({ ...previous, [id]: url }));
+      else window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (cause) {
+      addToast('error', 'Arquivo indisponível', cause instanceof Error ? cause.message : 'Tente novamente.');
     }
   };
 
@@ -136,16 +184,16 @@ export const DirectChat: React.FC = () => {
   return <div className="mx-auto max-w-7xl p-3 sm:p-8">
     <div className="mb-4"><h2 className="text-2xl font-black text-[#111111]">Conversas privadas</h2>
       <p className="text-sm text-[#6B7280]">Somente você e a pessoa escolhida podem ler esta conversa.</p></div>
-    <div className="grid h-[min(75vh,780px)] min-h-[460px] overflow-hidden rounded-2xl border border-[#DDE3E8] bg-white md:grid-cols-[320px_minmax(0,1fr)]">
+    <div className="grid h-[calc(100dvh-180px)] min-h-[340px] overflow-hidden rounded-2xl border border-[#DDE3E8] bg-white md:h-[min(75vh,780px)] md:min-h-[460px] md:grid-cols-[320px_minmax(0,1fr)]">
       <aside className={`${mobileOpen ? 'hidden' : 'flex'} flex-col border-r border-[#DDE3E8] md:flex`}>
-        <div className="border-b border-[#DDE3E8] p-4"><label className="relative block"><Search className="absolute left-3 top-3 h-4 w-4 text-[#6B7280]" />
-          <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar pessoas" aria-label="Buscar pessoas" className="w-full rounded-xl bg-[#F5F7F9] py-2.5 pl-9 pr-3 text-sm outline-none" /></label></div>
+        <div className="border-b border-[#DDE3E8] p-4"><button onClick={() => { setMobileOpen(false); setSearch(''); searchRef.current?.focus(); }} className="mb-3 w-full rounded-xl bg-[#111111] px-3 py-2 text-sm font-bold text-white">Nova conversa</button><label className="relative block"><Search className="absolute left-3 top-3 h-4 w-4 text-[#6B7280]" />
+          <input ref={searchRef} value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar pessoas" aria-label="Buscar pessoas" className="w-full rounded-xl bg-[#F5F7F9] py-2.5 pl-9 pr-3 text-sm outline-none" /></label></div>
         <div className="flex-1 overflow-y-auto">{loading ? <p className="p-4 text-sm">Carregando equipe...</p> : error ? <div className="p-4 text-sm text-rose-700">{error}<button onClick={() => void refreshList()} className="ml-2 underline">Tentar novamente</button></div> : orderedMembers.length ? orderedMembers.map(member => {
           const conversation = conversationFor(member.userId!);
           const count = conversation ? unread[conversation.id] || 0 : 0;
           return <button key={member.userId} onClick={() => { setSelectedUser(member.userId!); setMobileOpen(true); setEditing(null); setDraft(''); }} className={`flex w-full items-center gap-3 border-b border-[#F5F7F9] p-4 text-left hover:bg-[#F5F7F9] ${selectedUser === member.userId ? 'bg-[#eaf3f8]' : ''}`}>
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#2F6F9C] font-bold text-white">{initials(member.name)}</span>
-            <span className="min-w-0 flex-1"><strong className="block truncate text-sm">{member.name}</strong><span className="block truncate text-xs text-[#6B7280]">{member.role}</span></span>
+            <span className="min-w-0 flex-1"><strong className="block truncate text-sm">{member.name}</strong><span className="block truncate text-xs text-[#6B7280]">{conversation?.last_body || member.role}</span></span>
             <span className="text-right">{conversation?.last_message_at && <span className="block text-xs text-[#6B7280]">{time(conversation.last_message_at)}</span>}{count > 0 && <span className="inline-block rounded-full bg-[#2F6F9C] px-1.5 text-xs text-white">{count}</span>}</span>
           </button>;
         }) : <p className="p-5 text-sm text-[#6B7280]">Nenhuma pessoa encontrada.</p>}</div>
@@ -162,16 +210,25 @@ export const DirectChat: React.FC = () => {
             <div className="space-y-3">{messages.map(message => <div key={message.id} className={`flex ${message.sender_id === user.id ? 'justify-end' : 'justify-start'}`}>
               <div className={`max-w-[85%] rounded-2xl px-4 py-2 text-sm sm:max-w-[70%] ${message.sender_id === user.id ? 'bg-[#111111] text-white' : 'bg-[#F5F7F9] text-[#111111]'}`}>
                 <p className="whitespace-pre-wrap break-words">{message.body}</p>
-                <div className="mt-1 flex items-center justify-end gap-2 text-[10px] opacity-70"><span>{message.edited_at && !message.deleted_at ? 'editada · ' : ''}{time(message.created_at)}</span>
-                  {!message.deleted_at && <>{message.sender_id === user.id && <button title="Editar" aria-label="Editar mensagem" onClick={() => { setEditing(message.id); setDraft(message.body); }}><Pencil className="h-3 w-3" /></button>}
+                {!!message.attachments?.length && !message.deleted_at && <div className="mt-2 space-y-2">{message.attachments.map(attachment => <div key={attachment.id} className="rounded-lg border border-current/20 p-2">
+                  {imageUrls[attachment.id] && <img src={imageUrls[attachment.id]} alt={attachment.file_name} className="mb-2 max-h-64 max-w-full rounded object-contain" />}
+                  <button type="button" className="flex max-w-full items-center gap-2 text-left text-xs underline" onClick={() => void openAttachment(attachment.id, attachment.mime_type.startsWith('image/'))}>
+                    <FileText className="h-4 w-4 shrink-0" /><span className="truncate">{attachment.file_name} ({Math.ceil(attachment.size_bytes / 1024)} KB)</span>
+                  </button>
+                </div>)}</div>}
+                <div className="mt-1 flex items-center justify-end gap-2 text-[10px] opacity-70"><span>{message.edited_at && !message.deleted_at ? 'editada · ' : ''}{time(message.created_at)}{message.sender_id === user.id ? (readIds.has(message.id) ? ' · Lida' : ' · Entregue') : ''}</span>
+                  {!message.deleted_at && <>{message.sender_id === user.id && <button title="Editar" aria-label="Editar mensagem" onClick={() => { setEditing(message.id); setDraft(message.body); setFiles([]); }}><Pencil className="h-3 w-3" /></button>}
                     <button title="Excluir para mim" aria-label="Excluir para mim" onClick={() => void remove(message, false)}><Trash2 className="h-3 w-3" /></button>
                     {message.sender_id === user.id && <button title="Excluir para todos" aria-label="Excluir para todos" onClick={() => void remove(message, true)}>Todos</button>}</>}
                 </div></div></div>)}</div><div ref={bottomRef} />
           </div>
           <form onSubmit={send} className="border-t border-[#DDE3E8] bg-white p-3">
             {editing && <div className="mb-2 flex justify-between text-xs text-[#2F6F9C]">Editando mensagem <button type="button" onClick={() => { setEditing(null); setDraft(''); }}>Cancelar</button></div>}
+            {!!files.length && <div className="mb-2 flex flex-wrap gap-2">{files.map((file, index) => <span key={`${file.name}-${index}`} className="flex max-w-full items-center gap-1 rounded-lg bg-[#F5F7F9] px-2 py-1 text-xs"><span className="max-w-40 truncate">{file.name}</span><button type="button" aria-label={`Remover ${file.name}`} onClick={() => setFiles(previous => previous.filter((_, i) => i !== index))}><X className="h-3 w-3" /></button></span>)}</div>}
+            {uploadProgress && <p role="status" className="mb-2 text-xs text-[#2F6F9C]">{uploadProgress}</p>}
             <div className="flex items-end gap-2"><textarea value={draft} onChange={event => { setDraft(event.target.value); if (!editing) nonceRef.current = crypto.randomUUID(); }} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(event); } }} maxLength={10000} rows={1} placeholder="Escreva uma mensagem..." className="max-h-28 min-h-11 flex-1 resize-none rounded-xl bg-[#F5F7F9] px-3 py-3 text-sm outline-none" />
-              <button type="submit" disabled={sending || !draft.trim()} className="rounded-xl bg-[#111111] p-3 text-white disabled:opacity-40" aria-label="Enviar mensagem">{sending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}</button></div>
+              {!editing && <label className="cursor-pointer rounded-xl p-3 text-[#2F6F9C]" title="Anexar arquivos"><Paperclip className="h-5 w-5" /><input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.txt" className="sr-only" onChange={chooseFiles} /></label>}
+              <button type="submit" disabled={sending || (!draft.trim() && !files.length)} className="rounded-xl bg-[#111111] p-3 text-white disabled:opacity-40" aria-label="Enviar mensagem">{sending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}</button></div>
           </form></> : <div className="hidden flex-1 flex-col items-center justify-center text-center text-[#6B7280] md:flex"><MessageCircle className="mb-3 h-10 w-10" /><p>Selecione uma pessoa para iniciar uma conversa.</p><Users className="mt-3 h-5 w-5" /></div>}
       </section>
     </div>

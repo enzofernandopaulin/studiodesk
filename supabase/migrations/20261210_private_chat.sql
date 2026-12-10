@@ -118,6 +118,40 @@ create policy chat_reads_read on public.chat_message_reads for select to authent
   using (public.chat_can_access((select conversation_id from public.chat_messages where id=message_id)));
 create policy chat_hides_read on public.chat_message_hides for select to authenticated using (user_id=auth.uid());
 
+-- Bucket independente: políticas amplas do bucket de arquivos do workspace
+-- nunca concedem acesso aos anexos de conversas privadas.
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
+values ('studiodesk-chat-private','studiodesk-chat-private',false,15728640,
+  array['image/jpeg','image/png','image/webp','application/pdf',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','text/plain'])
+on conflict(id) do update set public=false,file_size_limit=excluded.file_size_limit,
+  allowed_mime_types=excluded.allowed_mime_types;
+
+create or replace function public.chat_can_upload_object(p_path text)
+returns boolean language sql stable security definer set search_path=public,storage,pg_temp as $$
+  select exists (
+    select 1 from public.chat_messages m join public.chat_conversations c on c.id=m.conversation_id
+    where p_path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}$'
+      and split_part(p_path,'/',1)=c.workspace_id::text
+      and split_part(p_path,'/',2)=c.id::text
+      and split_part(p_path,'/',3)=m.id::text
+      and m.sender_id=auth.uid() and m.deleted_at is null
+      and public.chat_can_access(c.id)
+      and (select count(*) from storage.objects o where o.bucket_id='studiodesk-chat-private'
+        and o.name like c.workspace_id::text||'/'||c.id::text||'/'||m.id::text||'/%') < 5
+  );
+$$;
+revoke all on function public.chat_can_upload_object(text) from public,anon;
+grant execute on function public.chat_can_upload_object(text) to authenticated;
+
+create policy chat_private_object_insert on storage.objects for insert to authenticated
+  with check (bucket_id='studiodesk-chat-private' and public.chat_can_upload_object(name));
+create policy chat_private_object_select on storage.objects for select to authenticated
+  using (bucket_id='studiodesk-chat-private' and exists (
+    select 1 from public.chat_attachments a join public.chat_messages m on m.id=a.message_id
+    where a.storage_path=name and m.deleted_at is null and public.chat_can_access(m.conversation_id)));
+
 -- Apenas RPCs validadas escrevem. Não conceder INSERT/UPDATE/DELETE às tabelas.
 revoke all on public.chat_conversations,public.chat_participants,public.chat_messages,
   public.chat_attachments,public.chat_message_reads,public.chat_message_hides from anon,authenticated;
@@ -222,6 +256,9 @@ grant execute on function public.direct_chat_unread_counts() to authenticated;
 do $$ begin
   if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='chat_messages') then
     alter publication supabase_realtime add table public.chat_messages;
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='chat_message_reads') then
+    alter publication supabase_realtime add table public.chat_message_reads;
   end if;
 end $$;
 commit;
