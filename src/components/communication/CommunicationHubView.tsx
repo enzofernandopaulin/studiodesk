@@ -25,6 +25,6 @@ const ContextualCommunicationPanel: React.FC = () => {
 };
 
 export const CommunicationHubView: React.FC = () => {
-  const [tab, setTab] = useState<'direct' | 'chat' | 'contextual'>('chat');
+  const [tab, setTab] = useState<'direct' | 'chat' | 'contextual'>('direct');
   return <div><div className="mx-auto flex max-w-6xl flex-wrap gap-2 px-4 pt-4 sm:px-8 sm:pt-8"><button onClick={() => setTab('direct')} className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${tab === 'direct' ? 'bg-[#111111] text-white' : 'bg-white text-[#6B7280] hover:bg-[#F5F7F9]'}`}><MessageSquare className="mr-2 inline h-3.5 w-3.5" />Conversas privadas</button><button onClick={() => setTab('chat')} className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${tab === 'chat' ? 'bg-[#111111] text-white' : 'bg-white text-[#6B7280] hover:bg-[#F5F7F9]'}`}>Canal geral (histórico)</button><button onClick={() => setTab('contextual')} className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${tab === 'contextual' ? 'bg-[#111111] text-white' : 'bg-white text-[#6B7280] hover:bg-[#F5F7F9]'}`}>Comunicação contextual</button></div>{tab === 'direct' ? <DirectChat /> : tab === 'chat' ? <InternalWorkspaceChat /> : <ContextualCommunicationPanel />}</div>;
 };
