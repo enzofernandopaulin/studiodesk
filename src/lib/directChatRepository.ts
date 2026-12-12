@@ -139,7 +139,7 @@ export async function uploadDirectAttachment(message: DirectMessage, file: File)
   const { error: uploadError } = await supabase.storage.from('studiodesk-chat-private')
     .upload(path, file, { contentType: mime, upsert: false });
   if (uploadError && String((uploadError as { statusCode?: string }).statusCode) !== '409') throw uploadError;
-  const result = await callServerApi<{ attachment: DirectAttachment }>('/api/chat/attachments', {
+  const result = await callServerApi<{ attachment: DirectAttachment }>('/api/storage/signed-url?chat=attachments', {
     method: 'POST', body: JSON.stringify({ messageId: message.id, path, name: file.name, mime, size: file.size }),
   });
   pendingUploadPaths.delete(file);
@@ -147,6 +147,6 @@ export async function uploadDirectAttachment(message: DirectMessage, file: File)
 }
 
 export async function signedDirectAttachmentUrl(id: string) {
-  const result = await callServerApi<{ url: string }>(`/api/chat/attachments?id=${encodeURIComponent(id)}`);
+  const result = await callServerApi<{ url: string }>(`/api/storage/signed-url?chat=attachments&id=${encodeURIComponent(id)}`);
   return result.url;
 }

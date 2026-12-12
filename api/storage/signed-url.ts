@@ -1,6 +1,7 @@
 import { authenticateRequest, getMembership } from '../_lib/supabaseAdmin.js';
 import { json, methodNotAllowed, sendWebResponse, serverError, toWebRequest } from '../_lib/http.js';
 import { isSafeStoragePath, rateLimit, readJson, requireAllowedOrigin } from '../_lib/security.js';
+import chatAttachmentsHandler from '../_lib/chatAttachments.js';
 
 const DEFAULT_EXPIRATION = 3600;
 const MAX_EXPIRATION = 3600;
@@ -58,5 +59,6 @@ async function webHandler(request: Request): Promise<Response> {
 }
 
 export default async function handler(request: any, response: any) {
+  if (request.query?.chat === 'attachments') return chatAttachmentsHandler(request, response);
   return sendWebResponse(await webHandler(toWebRequest(request)), response);
 }

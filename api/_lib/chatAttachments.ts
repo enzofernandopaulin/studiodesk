@@ -1,7 +1,7 @@
-import { getAdminClient } from '../_lib/supabaseAdmin.js';
-import { sendWebResponse, toWebRequest } from '../_lib/http.js';
-import { rateLimit, readJson, requireAllowedOrigin } from '../_lib/security.js';
-import { CHAT_MAX_BYTES, CHAT_TYPES, validChatFileContent } from '../_lib/chatFileValidation.js';
+import { getAdminClient } from './supabaseAdmin.js';
+import { sendWebResponse, toWebRequest } from './http.js';
+import { rateLimit, readJson, requireAllowedOrigin } from './security.js';
+import { CHAT_MAX_BYTES, CHAT_TYPES, validChatFileContent } from './chatFileValidation.js';
 
 const BUCKET = 'studiodesk-chat-private';
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
